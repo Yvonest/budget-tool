@@ -1,0 +1,1259 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>人生平衡時間塊 · 週排程</title>
+<script>
+  // 在 Tailwind 載入前先決定深色模式，避免閃爍
+  (function () {
+    try {
+      const s = JSON.parse(localStorage.getItem('lifeBalanceTB.v3') || '{}');
+      const dark = s.settings && typeof s.settings.dark === 'boolean'
+        ? s.settings.dark
+        : window.matchMedia('(prefers-color-scheme: dark)').matches;
+      if (dark) document.documentElement.classList.add('dark');
+    } catch (e) {}
+  })();
+</script>
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+  tailwind.config = {
+    darkMode: 'class',
+    theme: {
+      extend: {
+        fontFamily: {
+          sans: ['Inter', '"Noto Sans TC"', '"PingFang TC"', '"Microsoft JhengHei"', 'system-ui', 'sans-serif'],
+        },
+      },
+    },
+  };
+</script>
+<style type="text/tailwindcss">
+  @layer components {
+    .btn { @apply inline-flex items-center gap-1.5 h-8 px-3 rounded-md text-[13px] font-medium border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 active:bg-zinc-100 transition-colors whitespace-nowrap select-none
+                   dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800; }
+    .btn-primary { @apply border-zinc-900 bg-zinc-900 text-white hover:bg-zinc-700 active:bg-zinc-800
+                   dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-white; }
+    .btn-ghost { @apply border-transparent bg-transparent hover:bg-zinc-100 dark:bg-transparent dark:hover:bg-zinc-800; }
+    .btn-danger { @apply text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40; }
+    .btn-icon { @apply w-8 px-0 justify-center; }
+    .input { @apply w-full h-9 px-2.5 rounded-md border border-zinc-200 bg-white text-sm text-zinc-800 outline-none focus:border-zinc-400 focus:ring-2 focus:ring-zinc-200
+                   dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:focus:border-zinc-500 dark:focus:ring-zinc-800; }
+    .label { @apply block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1; }
+    .panel { @apply rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900; }
+    .menu-item { @apply w-full text-left px-3 py-2 text-[13px] rounded-md text-zinc-700 hover:bg-zinc-100 dark:text-zinc-200 dark:hover:bg-zinc-800; }
+    .pill-span { @apply inline-flex items-center gap-1 px-2.5 h-8 rounded-md border border-zinc-200 text-[13px] cursor-pointer text-zinc-600 select-none
+                   peer-checked:border-zinc-900 peer-checked:bg-zinc-900 peer-checked:text-white
+                   dark:border-zinc-700 dark:text-zinc-300 dark:peer-checked:border-zinc-100 dark:peer-checked:bg-zinc-100 dark:peer-checked:text-zinc-900; }
+  }
+</style>
+<style>
+  :root { --slot-h: 24px; --line: rgba(24,24,27,.09); --line-soft: rgba(24,24,27,.04); }
+  .dark { --line: rgba(255,255,255,.08); --line-soft: rgba(255,255,255,.035); }
+  html, body { height: 100%; }
+  body { -webkit-font-smoothing: antialiased; }
+  .day-col {
+    position: relative;
+    background-image:
+      linear-gradient(to bottom, var(--line) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--line-soft) 1px, transparent 1px);
+    background-size: 100% calc(var(--slot-h) * 2), 100% var(--slot-h);
+    cursor: crosshair;
+  }
+  .day-col.is-today { background-color: rgba(59,130,246,.035); }
+  .dark .day-col.is-today { background-color: rgba(59,130,246,.06); }
+  .day-col.drop-over { background-color: rgba(24,24,27,.03); }
+  .ev {
+    position: absolute; border-radius: 6px; overflow: hidden; cursor: grab;
+    border-left: 3px solid; padding: 2px 6px 0 6px; font-size: 12px; line-height: 1.3;
+    touch-action: none; user-select: none; transition: opacity .2s, filter .2s, box-shadow .15s;
+  }
+  .compact .ev { font-size: 11px; line-height: 1.2; padding: 1px 5px 0 5px; }
+  .compact .ev .text-\[10px\] { font-size: 10px; }
+  .tiny .ev { font-size: 10px; line-height: 1.05; padding: 0 4px; border-radius: 4px; }
+  .tiny .ev svg { width: 9px; height: 9px; }
+  .tiny .gutter-label { font-size: 9px; }
+  .ev:hover { box-shadow: 0 2px 8px rgba(0,0,0,.08); z-index: 5; }
+  .ev.dragging { cursor: grabbing; z-index: 30; box-shadow: 0 8px 24px rgba(0,0,0,.18); opacity: .95; }
+  .ev.flash { animation: flash 1.2s ease-out; }
+  @keyframes flash { 0% { box-shadow: 0 0 0 0 rgba(59,130,246,.6); } 100% { box-shadow: 0 0 0 10px rgba(59,130,246,0); } }
+  .resize-handle { position: absolute; left: 0; right: 0; bottom: 0; height: 7px; cursor: ns-resize; }
+  .resize-handle::after { content: ''; position: absolute; left: 50%; bottom: 2px; width: 18px; height: 3px; margin-left: -9px; border-radius: 2px; background: currentColor; opacity: 0; transition: opacity .15s; }
+  .ev:hover .resize-handle::after { opacity: .35; }
+  .resize-handle.top { top: 0; bottom: auto; }
+  .resize-handle.top::after { top: 2px; bottom: auto; }
+  .ghost { position: absolute; left: 2px; right: 2px; border-radius: 6px; border: 1.5px dashed; pointer-events: none; font-size: 11px; padding: 2px 6px; z-index: 25; }
+  .hover-slot { position: absolute; left: 0; right: 0; height: var(--slot-h); pointer-events: none; font-size: 11px; padding-left: 6px; line-height: var(--slot-h); opacity: 0; }
+  .day-col:hover .hover-slot { opacity: 1; }
+  .now-line { position: absolute; left: 0; right: 0; height: 2px; background: #ef4444; z-index: 20; pointer-events: none; }
+  .now-line::before { content: ''; position: absolute; left: -4px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: #ef4444; }
+  .pool-card { transition: opacity .2s, transform .1s; }
+  .pool-card:active { transform: scale(.98); }
+  details > summary { list-style: none; }
+  details > summary::-webkit-details-marker { display: none; }
+  .scroll-thin::-webkit-scrollbar { width: 8px; height: 8px; }
+  .scroll-thin::-webkit-scrollbar-thumb { background: rgba(120,120,130,.25); border-radius: 8px; }
+  .scroll-thin::-webkit-scrollbar-track { background: transparent; }
+  .toast-enter { animation: toastIn .25s ease-out; }
+  @keyframes toastIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+</style>
+</head>
+<body class="bg-zinc-50 text-zinc-800 dark:bg-zinc-950 dark:text-zinc-100 font-sans">
+<div class="h-full flex flex-col">
+
+  <!-- ============ 頂部導覽 ============ -->
+  <header class="h-11 shrink-0 flex items-center gap-3 px-4 border-b border-zinc-200 bg-white/80 backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/80 z-40">
+    <div class="flex items-center gap-2 min-w-0">
+      <div class="w-7 h-7 rounded-md grid grid-cols-2 gap-[2px] p-[5px] bg-zinc-900 dark:bg-zinc-100 shrink-0">
+        <span class="rounded-[2px] bg-blue-400"></span><span class="rounded-[2px] bg-emerald-400"></span>
+        <span class="rounded-[2px] bg-amber-400"></span><span class="rounded-[2px] bg-pink-400"></span>
+      </div>
+      <div class="leading-tight hidden sm:block">
+        <div class="text-[14px] font-semibold">人生平衡時間塊</div>
+        <div class="text-[11px] text-zinc-500 dark:text-zinc-400">週排程</div>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-1 ml-2">
+      <button class="btn btn-ghost btn-icon" id="prevWeek" title="上一週">‹</button>
+      <button class="btn" id="thisWeek">本週</button>
+      <button class="btn" id="nextWeekBtn">下週</button>
+      <button class="btn btn-ghost btn-icon" id="nextWeek" title="下一週">›</button>
+      <div class="ml-2 leading-tight">
+        <div class="text-[13px] font-semibold" id="weekTitle">本週</div>
+        <div class="text-[11px] text-zinc-500 dark:text-zinc-400" id="weekRange"></div>
+      </div>
+    </div>
+
+    <div class="ml-auto flex items-center gap-1.5">
+      <a class="btn" id="toPlanner" href="planner.html" title="釐清目標、排序、挑選本週事項">🧭 <span class="hidden lg:inline">規劃</span></a>
+      <button class="btn" id="btnCats" title="分類">🎨 <span class="hidden lg:inline">分類</span></button>
+
+      <details class="relative" id="tplMenu">
+        <summary class="btn">📋 <span class="hidden lg:inline">模板</span> ▾</summary>
+        <div class="absolute right-0 mt-1 w-56 p-1 panel shadow-xl z-50">
+          <button class="menu-item" data-act="saveTpl">💾 存為模板</button>
+          <button class="menu-item" data-act="applyTpl">📥 套用模板</button>
+          <div class="px-3 py-1 text-[11px] text-zinc-400" id="tplInfo"></div>
+          <div class="my-1 border-t border-zinc-100 dark:border-zinc-800"></div>
+          <button class="menu-item text-red-600 dark:text-red-400" data-act="clearWeek">🗑 清空本週</button>
+        </div>
+      </details>
+
+      <button class="btn" id="btnStats" title="匯出本週統計圖片">📊 <span class="hidden lg:inline">統計圖</span></button>
+      <button class="btn btn-primary" id="btnIcs" title="可匯入 Google 日曆">📅 匯出 .ics</button>
+      <button class="btn btn-ghost btn-icon" id="btnDark" title="切換深色模式"></button>
+    </div>
+  </header>
+
+  <!-- ============ 主體 ============ -->
+  <div class="flex-1 min-h-0 flex">
+
+    <!-- 左側：分類時間塊 -->
+    <aside class="w-44 shrink-0 border-r border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900 flex flex-col">
+      <div class="px-3 pt-3 pb-2">
+        <h2 class="text-[12px] font-semibold">分類</h2>
+        <p class="text-[10px] text-zinc-400 mt-0.5">拖曳到日曆</p>
+      </div>
+      <div class="min-h-[84px] overflow-y-auto scroll-thin px-2 pb-2 space-y-1.5" id="pool"></div>
+      <div class="flex-1 min-h-[120px] flex flex-col border-t border-zinc-100 dark:border-zinc-800">
+        <div class="px-3 pt-2.5 pb-1.5 flex items-baseline">
+          <h2 class="text-[12px] font-semibold">待排</h2>
+          <span class="ml-1.5 text-[10px] text-zinc-400 tabular-nums" id="taskCount"></span>
+          <a href="planner.html" class="ml-auto text-[10px] text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200">規劃 ›</a>
+        </div>
+        <div class="flex-1 min-h-0 overflow-y-auto scroll-thin px-2 pb-2 space-y-1" id="tasks"></div>
+      </div>
+      <div class="px-3 py-2 border-t border-zinc-100 dark:border-zinc-800 text-[10px] text-zinc-400 leading-relaxed">
+        拖曳移動<br/>拉上下緣調時數<br/>Alt 拖曳複製<br/>點擊編輯
+      </div>
+    </aside>
+
+    <!-- 中央：週曆 -->
+    <main class="flex-1 min-w-0 overflow-auto scroll-thin" id="mainScroll">
+      <!-- 週曆 -->
+      <section class="px-3 py-2">
+        <div class="panel overflow-hidden">
+          <div class="min-w-[640px]" id="calendar"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<div id="modal" class="hidden"></div>
+<div id="dialog" class="hidden"></div>
+<div id="toasts" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-[100] flex flex-col items-center gap-2 pointer-events-none"></div>
+
+<script src="shared.js"></script>
+<script>
+/* =========================================================
+ *  常數與工具
+ * ========================================================= */
+const STORE_KEY = 'lifeBalanceTB.v3';
+try { localStorage.removeItem('lifeBalanceTB.v1'); } catch (e) {}   // 清除舊版資料
+const START_HOUR = 7, END_HOUR = 23;
+const SLOTS = (END_HOUR - START_HOUR) * 2;   // 32 個 30 分鐘刻度
+let SLOT_H = 24;                 // 依視窗高度自動調整（見 fitSlot）
+const HEAD_H = 30, SLOT_MIN = 11, SLOT_MAX = 30;
+function fitSlot() {
+  const main = document.getElementById('mainScroll');
+  if (!main) return SLOT_H;
+  const avail = main.clientHeight - 16 /* section 上下外距 */ - HEAD_H - 4;
+  return Math.max(SLOT_MIN, Math.min(SLOT_MAX, Math.floor(avail / SLOTS)));
+}
+const DAY_NAMES = ['週一', '週二', '週三', '週四', '週五', '週六', '週日'];
+
+// 分類圖形：24×24 線條風格（同一套筆畫粗細與圓角）
+const ICONS = {
+  target: { label: '目標', paths: ['M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0', 'M16.5 12a4.5 4.5 0 1 1-9 0a4.5 4.5 0 1 1 9 0', 'M12.5 12a.5.5 0 1 1-1 0a.5.5 0 1 1 1 0'] },
+  book:   { label: '書本', paths: ['M3 5.5h5.5A3.5 3.5 0 0 1 12 9v10.5a2.5 2.5 0 0 0-2.5-2.5H3z', 'M21 5.5h-5.5A3.5 3.5 0 0 0 12 9v10.5a2.5 2.5 0 0 1 2.5-2.5H21z'] },
+  heart:  { label: '愛心', paths: ['M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z'] },
+  people: { label: '人物', paths: ['M12.5 7.5a3.5 3.5 0 1 1-7 0a3.5 3.5 0 1 1 7 0', 'M3 20v-1a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v1', 'M15.5 4.3a3.5 3.5 0 0 1 0 6.4', 'M18 14.3a5 5 0 0 1 3 4.7v1'] },
+  spark:  { label: '星芒', paths: ['M12 3.5l1.8 5.2 5.2 1.8-5.2 1.8L12 17.5l-1.8-5.2L5 10.5l5.2-1.8z', 'M18.5 16v4', 'M16.5 18h4'] },
+  play:   { label: '播放', paths: ['M3.5 6.5a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z', 'M10 9.2v5.6l4.6-2.8z'] },
+  wallet: { label: '錢包', paths: ['M18 8V6.5a2 2 0 0 0-2-2H5.5a2 2 0 0 0-2 2', 'M3.5 6.5v11a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2H5.5a2 2 0 0 1-2-1.5', 'M16 14h.5'] },
+  dot:    { label: '圓點', paths: ['M17 12a5 5 0 1 1-10 0a5 5 0 1 1 10 0'] },
+};
+const DEFAULT_ICON = { core: 'target', growth: 'book', health: 'heart', relate: 'people', hobby: 'spark', fun: 'play', chores: 'wallet' };
+const iconOf = cat => ICONS[cat.icon] || ICONS[DEFAULT_ICON[cat.id]] || ICONS.dot;
+function svgIcon(cat, size = 14, color = cat.color, sw = 1.8) {
+  return '<svg viewBox="0 0 24 24" width="' + size + '" height="' + size + '" fill="none" stroke="' + color + '" stroke-width="' + sw +
+    '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + iconOf(cat).paths.map(d => '<path d="' + d + '"/>').join('') + '</svg>';
+}
+const FLOW = {
+  study: { label: '鑽研學習' },
+  relax: { label: '純粹放鬆' },
+};
+
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const pad = n => String(n).padStart(2, '0');
+const uid = () => Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-4);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmtH = h => (Math.round(h * 10) / 10).toString().replace(/\.0$/, '') + 'h';
+function hexA(hex, a) {
+  let h = hex.replace('#', '');
+  if (h.length === 3) h = h.split('').map(c => c + c).join('');
+  const n = parseInt(h, 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+}
+const isDark = () => document.documentElement.classList.contains('dark');
+
+/* =========================================================
+ *  預設資料
+ * ========================================================= */
+function defaultState() {
+  const categories = [
+    { id: 'core',   name: '核心產出',       color: '#3b82f6', icon: 'target' },
+    { id: 'growth', name: '成長學習',       color: '#8b5cf6', icon: 'book' },
+    { id: 'health', name: '身體健康',       color: '#10b981', icon: 'heart' },
+    { id: 'relate', name: '關係連結',       color: '#f97316', icon: 'people' },
+    { id: 'hobby',  name: '興趣心流',       color: '#eab308', icon: 'spark', flowToggle: true },
+    { id: 'fun',    name: '娛樂休閒',       color: '#ec4899', icon: 'play' },
+    { id: 'chores', name: '財務與生活雜務', color: '#71717a', icon: 'wallet' },
+  ];
+  return { version: 2, categories, weeks: {}, template: null, settings: {} };
+}
+
+/* =========================================================
+ *  狀態與儲存
+ * ========================================================= */
+let state = load();
+const ui = { weekOffset: +(location.hash.match(/w=(-?\d+)/)?.[1] || 0), dragCard: null, flashId: null };
+
+function load() {
+  try {
+    const raw = localStorage.getItem(STORE_KEY);
+    if (raw) return normalize(JSON.parse(raw));
+  } catch (e) { console.warn('讀取資料失敗', e); }
+  return defaultState();
+}
+function normalize(s) {
+  const d = defaultState();
+  if (!s || !Array.isArray(s.categories)) return d;
+  if (!(s.version >= 2)) {               // v1 → v2：預設分類改用新名稱，移除卡片庫
+    const OLD = { core: '核心事業 / 產出', growth: '成長與學習', health: '身體與健康', relate: '關係與連結', hobby: '興趣與心流', fun: '娛樂與放空' };
+    for (const c of s.categories) {
+      const n = d.categories.find(x => x.id === c.id);
+      if (n && (!OLD[c.id] || c.name === OLD[c.id])) c.name = n.name;
+    }
+    s.version = 2;
+  }
+  delete s.cards;
+  s.categories.forEach(c => { delete c.desc; delete c.energy; if (!c.icon) c.icon = DEFAULT_ICON[c.id] || 'dot'; });
+  s.weeks = s.weeks && typeof s.weeks === 'object' ? s.weeks : {};
+  s.settings = s.settings || {};
+  s.template = Array.isArray(s.template) ? s.template : null;
+  return s;
+}
+function save() {
+  for (const k of Object.keys(state.weeks)) if (!state.weeks[k].length) delete state.weeks[k];
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); }
+  catch (e) { toast('⚠️ 儲存失敗：' + e.message); }
+}
+
+/* ---------- 日期 ---------- */
+function mondayOf(d) {
+  const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  x.setDate(x.getDate() - ((x.getDay() + 6) % 7));
+  return x;
+}
+function weekStart(offset = ui.weekOffset) {
+  const m = mondayOf(new Date());
+  m.setDate(m.getDate() + offset * 7);
+  return m;
+}
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const weekKey = () => ymd(weekStart());
+function weekEvents() { return (state.weeks[weekKey()] ||= []); }
+function dayDate(day) { const d = weekStart(); d.setDate(d.getDate() + day); return d; }
+function slotTime(s) { const m = START_HOUR * 60 + s * 30; return `${pad(Math.floor(m / 60))}:${pad(m % 60)}`; }
+function slotDate(day, slot) {
+  const d = dayDate(day); const m = START_HOUR * 60 + slot * 30;
+  d.setHours(Math.floor(m / 60), m % 60, 0, 0); return d;
+}
+function todayIndex() { return ui.weekOffset === 0 ? (new Date().getDay() + 6) % 7 : -1; }
+
+/* ---------- 查詢 ---------- */
+const FALLBACK_CAT = { id: '_none', name: '未分類', color: '#a1a1aa', icon: 'dot' };
+const getCat = id => state.categories.find(c => c.id === id) || FALLBACK_CAT;
+const findEvent = id => weekEvents().find(e => e.id === id);
+function isFree(day, start, len, ignoreId) {
+  return !weekEvents().some(e => e.id !== ignoreId && e.day === day && e.start < start + len && start < e.start + e.len);
+}
+
+/* =========================================================
+ *  渲染：總控
+ * ========================================================= */
+function render() {
+  renderHeader();
+  renderPool();
+  renderTasks();
+  renderCalendar();
+}
+
+function renderHeader() {
+  const o = ui.weekOffset;
+  const ws = weekStart(), we = dayDate(6);
+  $('#weekTitle').textContent = o === 0 ? '本週' : o === 1 ? '下週' : o === -1 ? '上週' : (o > 0 ? `${o} 週後` : `${-o} 週前`);
+  $('#weekRange').textContent = `${ws.getFullYear()}/${pad(ws.getMonth() + 1)}/${pad(ws.getDate())} – ${pad(we.getMonth() + 1)}/${pad(we.getDate())}`;
+  $('#thisWeek').classList.toggle('btn-primary', o === 0);
+  $('#nextWeekBtn').classList.toggle('btn-primary', o === 1);
+  $('#btnDark').textContent = isDark() ? '☀️' : '🌙';
+  $('#tplInfo').textContent = state.template ? `目前模板：${state.template.length} 個時間塊` : '尚未儲存模板';
+}
+
+/* =========================================================
+ *  人生平衡儀表板
+ * ========================================================= */
+function computeStats() {
+  const evs = weekEvents();
+  const byCat = {}; let total = 0;
+  for (const e of evs) { const h = e.len / 2; total += h; byCat[e.catId] = (byCat[e.catId] || 0) + h; }
+  return { evs, byCat, total };
+}
+
+function insights({ byCat, total }) {
+  if (!total) return ['從左側拖曳分類到日曆開始排程。'];
+  const out = [];
+  const top = state.categories.reduce((a, c) => ((byCat[c.id] || 0) > (byCat[a?.id] || 0) ? c : a), null);
+  if (top && byCat[top.id] / total >= 0.5) out.push(esc(top.name) + '佔 ' + Math.round(byCat[top.id] / total * 100) + '%，比重偏高');
+  const h = state.categories.find(c => c.id === 'health');
+  if (h && (byCat.health || 0) < 3) out.push(esc(h.name) + '僅 ' + fmtH(byCat.health || 0) + '，建議至少 3h');
+  const missing = state.categories.filter(c => !byCat[c.id]).map(c => esc(c.name));
+  if (missing.length) out.push('未排：' + missing.join('、'));
+  if (!out.length) out.push('各分類都有安排，分配均衡');
+  return out.slice(0, 3);
+}
+
+/* =========================================================
+ *  左側卡片庫
+ * ========================================================= */
+const DEFAULT_LEN = 2;   // 拖入預設 1 小時，排入後再拉動調整
+function catCard(catId) { const c = getCat(catId); return { title: c.name, catId: c.id, duration: DEFAULT_LEN / 2 }; }
+
+function renderPool() {
+  const { byCat } = computeStats();
+  $('#pool').innerHTML = state.categories.map(cat => {
+    const h = byCat[cat.id] || 0;
+    return `<div class="pool-card flex items-center gap-2 px-1.5 py-1.5 rounded-lg border border-transparent hover:border-zinc-200 hover:bg-zinc-50 dark:hover:border-zinc-700 dark:hover:bg-zinc-800/60 cursor-grab"
+        draggable="true" data-cat="${cat.id}">
+        <span class="w-7 h-7 rounded-md grid place-items-center shrink-0" style="background:${hexA(cat.color, isDark() ? .2 : .12)}">${svgIcon(cat, 15)}</span>
+        <span class="flex-1 min-w-0 text-[12px] font-medium leading-tight">${esc(cat.name)}</span>
+        <span class="text-[10px] tabular-nums ${h ? 'text-zinc-600 dark:text-zinc-300' : 'text-zinc-400'}">${h ? fmtH(h) : ''}</span>
+    </div>`;
+  }).join('');
+}
+
+/* ---------- 待排（來自規劃頁） ---------- */
+let planCache = TB.loadPlan();
+function weekTasks() { return TB.weekPicks(planCache, state, weekKey()); }
+function taskCard(id) {
+  const p = weekTasks().find(x => x.item.id === id); if (!p) return null;
+  return { title: p.item.title, catId: TB.effCat(planCache, p.item), duration: p.len / 2, taskId: id };
+}
+function renderTasks() {
+  const all = weekTasks();
+  const open = all.filter(p => p.scheduled < p.times);
+  $('#taskCount').textContent = all.length ? `${all.length - open.length}/${all.length}` : '';
+  if (!all.length) {
+    $('#tasks').innerHTML = `<a href="planner.html${ui.weekOffset ? '' : ''}" class="block mx-1 mt-1 p-2.5 rounded-lg border border-dashed border-zinc-200 dark:border-zinc-700 text-[11px] text-zinc-400 leading-relaxed hover:border-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-300">到規劃頁挑選這週要做的事 ›</a>`;
+    return;
+  }
+  $('#tasks').innerHTML = open.map(p => {
+    const cat = getCat(TB.effCat(planCache, p.item));
+    return `<div class="task-card flex gap-1.5 px-1.5 py-1.5 rounded-lg border border-zinc-100 hover:border-zinc-300 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:border-zinc-600 dark:hover:bg-zinc-800/60 cursor-grab"
+        draggable="true" data-task="${p.item.id}" title="拖曳到日曆，或點擊自動找空檔">
+        <span class="w-1 shrink-0 self-stretch rounded-full" style="background:${cat.color}"></span>
+        <div class="flex-1 min-w-0">
+          <div class="text-[12px] leading-tight line-clamp-2">${esc(p.item.title)}</div>
+          <div class="text-[10px] text-zinc-400 mt-0.5 tabular-nums">${fmtH(p.len / 2)} · ${p.scheduled}/${p.times}</div>
+        </div>
+      </div>`;
+  }).join('') + (open.length < all.length ? `<div class="px-1.5 pt-1 text-[10px] text-emerald-600 dark:text-emerald-400">✓ 已排完 ${all.length - open.length} 項</div>` : '')
+    + (!open.length ? '<div class="px-1.5 text-[11px] text-zinc-400">本週待排都放進日曆了</div>' : '');
+}
+
+function addEventFromCard(card, day, start) {
+  const len = Math.round(card.duration * 2);
+  const ev = {
+    id: uid(), title: card.title, catId: card.catId, day, start: clamp(start, 0, SLOTS - len), len,
+    flowMode: 'relax', note: '', ...(card.taskId ? { taskId: card.taskId } : {}),
+  };
+  weekEvents().push(ev);
+  ui.flashId = ev.id;
+  save(); render();
+  return ev;
+}
+
+function quickAdd(card) {
+  const len = Math.round(card.duration * 2);
+  const t = todayIndex();
+  const order = [...Array(7)].map((_, i) => (Math.max(t, 0) + i) % 7);
+  for (const from of [4, 0]) {          // 先從 09:00 找，再從 07:00 找
+    for (const d of order) for (let s = from; s <= SLOTS - len; s++) {
+      if (isFree(d, s, len)) {
+        addEventFromCard(card, d, s);
+        toast(`已加入 ${DAY_NAMES[d]} ${slotTime(s)}`);
+        return;
+      }
+    }
+  }
+  toast('本週沒有空檔了');
+}
+
+/* =========================================================
+ *  週曆
+ * ========================================================= */
+function layoutDay(evs) {
+  const sorted = [...evs].sort((a, b) => a.start - b.start || b.len - a.len);
+  const res = {}; let cluster = [], cols = [], end = -1;
+  const flush = () => { cluster.forEach(c => (res[c.e.id] = { col: c.col, n: cols.length })); cluster = []; cols = []; end = -1; };
+  for (const e of sorted) {
+    if (cluster.length && e.start >= end) flush();
+    let col = cols.findIndex(x => x <= e.start);
+    if (col === -1) { col = cols.length; cols.push(0); }
+    cols[col] = e.start + e.len;
+    cluster.push({ e, col });
+    end = Math.max(end, e.start + e.len);
+  }
+  flush();
+  return res;
+}
+
+function renderCalendar() {
+  SLOT_H = fitSlot();
+  document.documentElement.style.setProperty('--slot-h', SLOT_H + 'px');
+  $('#calendar').classList.toggle('compact', SLOT_H < 20);
+  $('#calendar').classList.toggle('tiny', SLOT_H < 15);
+  const evs = weekEvents();
+  const t = todayIndex();
+  const H = SLOTS * SLOT_H;
+  const gridCols = 'grid-template-columns:44px repeat(7,minmax(0,1fr))';
+
+  const head = DAY_NAMES.map((n, i) => {
+    const d = dayDate(i);
+    const hours = evs.filter(e => e.day === i).reduce((a, e) => a + e.len / 2, 0);
+    const today = i === t;
+    return `<div class="px-2 flex items-center gap-1.5 border-l border-zinc-100 dark:border-zinc-800 ${i >= 5 ? 'bg-zinc-50/60 dark:bg-zinc-800/20' : ''}" style="height:${HEAD_H}px">
+      <span class="text-[12px] ${today ? 'text-blue-600 dark:text-blue-400 font-semibold' : 'text-zinc-500 dark:text-zinc-400'}">${n}</span>
+      <span class="text-[14px] font-semibold tabular-nums ${today ? 'bg-blue-600 text-white rounded-md px-1.5' : ''}">${d.getMonth() + 1}/${d.getDate()}</span>
+      <span class="ml-auto text-[11px] text-zinc-400 tabular-nums">${hours ? fmtH(hours) : ''}</span>
+    </div>`;
+  }).join('');
+
+  let gutter = '';
+  for (let h = START_HOUR; h <= END_HOUR; h++) {
+    const top = (h - START_HOUR) * 2 * SLOT_H;
+    gutter += `<div class="gutter-label absolute right-1.5 text-[10px] text-zinc-400 tabular-nums" style="${h === END_HOUR ? "bottom:1px" : "top:" + Math.max(top - 6, 1) + "px"}">${pad(h)}:00</div>`;
+  }
+
+  const cols = DAY_NAMES.map((_, i) => `<div class="day-col border-l border-zinc-100 dark:border-zinc-800 ${i === t ? 'is-today' : ''}" data-day="${i}" style="height:${H}px">
+      <div class="hover-slot text-zinc-400"></div></div>`).join('');
+
+  $('#calendar').innerHTML = `
+    <div class="grid sticky top-0 z-20 bg-white/95 dark:bg-zinc-900/95 backdrop-blur border-b border-zinc-200 dark:border-zinc-800" style="${gridCols}">
+      <div></div>${head}
+    </div>
+    <div class="grid relative" id="calBody" style="${gridCols}">
+      <div class="relative" style="height:${H}px">${gutter}</div>${cols}
+    </div>`;
+
+  // 放入事件
+  const colEls = $$('.day-col');
+  for (let d = 0; d < 7; d++) {
+    const dayEvs = evs.filter(e => e.day === d);
+    const lay = layoutDay(dayEvs);
+    for (const e of dayEvs) colEls[d].appendChild(buildEventEl(e, lay[e.id]));
+  }
+  drawNowLine();
+  ui.flashId = null;
+}
+
+function buildEventEl(e, lay = { col: 0, n: 1 }) {
+  const cat = getCat(e.catId);
+  const el = document.createElement('div');
+  el.className = 'ev' + (ui.flashId === e.id ? ' flash' : '');
+  el.dataset.id = e.id;
+  el.dataset.cat = e.catId;
+  const w = 100 / lay.n;
+  el.style.left = `calc(${lay.col * w}% + 2px)`;
+  el.style.width = `calc(${w}% - 4px)`;
+  el.style.top = e.start * SLOT_H + 1 + 'px';
+  el.style.height = e.len * SLOT_H - 2 + 'px';
+  el.style.borderLeftColor = cat.color;
+  el.style.background = hexA(cat.color, isDark() ? .22 : .13);
+  el.style.color = isDark() ? '#f4f4f5' : '#27272a';
+  el.innerHTML = eventInner(e, e.start, e.len);
+  el.title = `${e.title}\n${slotTime(e.start)}–${slotTime(e.start + e.len)} · ${cat.name}`;
+  return el;
+}
+function eventInner(e, start, len) {
+  const cat = getCat(e.catId);
+  const ic = '<span class="inline-block align-[-2px] mr-1">' + svgIcon(cat, 11, cat.color, 2.2) + '</span>';
+  const time = `${slotTime(start)}–${slotTime(start + len)}`;
+  if (len * SLOT_H < 30) {
+    return `<div class="truncate"><span class="font-medium">${ic}${esc(e.title)}</span> <span class="opacity-60 text-[10px] ev-time">${time}</span></div><div class="resize-handle top"></div><div class="resize-handle"></div>`;
+  }
+  return `<div class="font-medium truncate">${ic}${esc(e.title)}</div>
+    <div class="text-[10px] opacity-60 truncate ev-time">${time} · ${fmtH(len / 2)}</div>
+    <div class="resize-handle top"></div><div class="resize-handle"></div>`;
+}
+
+function drawNowLine() {
+  $$('.now-line').forEach(n => n.remove());
+  const t = todayIndex(); if (t < 0) return;
+  const now = new Date();
+  const mins = now.getHours() * 60 + now.getMinutes() - START_HOUR * 60;
+  if (mins < 0 || mins > (END_HOUR - START_HOUR) * 60) return;
+  const line = document.createElement('div');
+  line.className = 'now-line';
+  line.style.top = mins / 30 * SLOT_H + 'px';
+  $$('.day-col')[t]?.appendChild(line);
+}
+setInterval(drawNowLine, 60 * 1000);
+let resizeTimer;
+const refit = () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => { if (fitSlot() !== SLOT_H) renderCalendar(); }, 80);
+};
+window.addEventListener('resize', refit);
+window.addEventListener('load', refit);
+if (window.ResizeObserver) new ResizeObserver(refit).observe(document.getElementById('mainScroll'));
+
+/* ---------- 指標互動：移動 / 調整時長 / 點擊新增 ---------- */
+function colIndexAt(x) {
+  const cols = $$('.day-col');
+  for (let i = 0; i < cols.length; i++) {
+    const r = cols[i].getBoundingClientRect();
+    if (x >= r.left && x < r.right) return i;
+  }
+  return x < cols[0].getBoundingClientRect().left ? 0 : 6;
+}
+function slotAt(col, y) {
+  return clamp(Math.floor((y - col.getBoundingClientRect().top) / SLOT_H), 0, SLOTS - 1);
+}
+function trackPointer(onMove, onUp) {
+  const mv = ev => onMove(ev);
+  const up = ev => { cleanup(); onUp(ev, false); };
+  const cancel = ev => { cleanup(); onUp(ev, true); };
+  function cleanup() {
+    window.removeEventListener('pointermove', mv);
+    window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', cancel);
+    document.body.style.userSelect = '';
+  }
+  document.body.style.userSelect = 'none';
+  window.addEventListener('pointermove', mv);
+  window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', cancel);
+}
+
+document.addEventListener('pointerdown', pe => {
+  if (pe.button !== 0) return;
+  const body = pe.target.closest('#calBody');
+  if (!body) return;
+  const evEl = pe.target.closest('.ev');
+  const handle = pe.target.closest('.resize-handle');
+  if (evEl && handle) return startResize(pe, evEl, handle.classList.contains('top') ? 'top' : 'bottom');
+  if (evEl) return startMove(pe, evEl);
+  const col = pe.target.closest('.day-col');
+  if (col) return startCreate(pe, col);
+});
+
+function startMove(pe, el) {
+  const e = findEvent(el.dataset.id); if (!e) return;
+  pe.preventDefault();
+  const sx = pe.clientX, sy = pe.clientY;
+  let moved = false, copy = false, nd = e.day, ns = e.start, dragEl = el;
+  trackPointer(m => {
+    if (!moved && Math.hypot(m.clientX - sx, m.clientY - sy) < 4) return;
+    if (!moved) {
+      moved = true;
+      copy = pe.altKey || pe.ctrlKey || pe.metaKey;     // Alt / Ctrl 拖曳 = 複製
+      if (copy) { dragEl = el.cloneNode(true); el.parentElement.appendChild(dragEl); }
+      dragEl.classList.add('dragging');
+      dragEl.style.left = '2px'; dragEl.style.width = 'calc(100% - 4px)';
+    }
+    nd = colIndexAt(m.clientX);
+    ns = clamp(e.start + Math.round((m.clientY - sy) / SLOT_H), 0, SLOTS - e.len);
+    const col = $$('.day-col')[nd];
+    if (dragEl.parentElement !== col) col.appendChild(dragEl);
+    dragEl.style.top = ns * SLOT_H + 1 + 'px';
+    const t = dragEl.querySelector('.ev-time');
+    if (t) t.textContent = `${slotTime(ns)}–${slotTime(ns + e.len)}` + (e.len > 1 ? ` · ${fmtH(e.len / 2)}` : '');
+  }, (_, cancelled) => {
+    if (cancelled) return render();
+    if (!moved) return openEventModal(e.id);
+    if (copy) {
+      if (nd !== e.day || ns !== e.start) {
+        const c = { ...e, id: uid(), day: nd, start: ns };
+        weekEvents().push(c); ui.flashId = c.id; save(); toast('已複製');
+      }
+    } else if (nd !== e.day || ns !== e.start) { e.day = nd; e.start = ns; save(); }
+    render();
+  });
+}
+
+function startResize(pe, el, edge) {
+  const e = findEvent(el.dataset.id); if (!e) return;
+  pe.preventDefault(); pe.stopPropagation();
+  const sy = pe.clientY, end = e.start + e.len;
+  let ns = e.start, nl = e.len;
+  el.classList.add('dragging');
+  trackPointer(m => {
+    const d = Math.round((m.clientY - sy) / SLOT_H);
+    if (edge === 'top') { ns = clamp(e.start + d, 0, end - 1); nl = end - ns; }
+    else nl = clamp(e.len + d, 1, SLOTS - e.start);
+    el.style.top = ns * SLOT_H + 1 + 'px';
+    el.style.height = nl * SLOT_H - 2 + 'px';
+    el.innerHTML = eventInner(e, ns, nl);
+  }, (_, cancelled) => {
+    if (!cancelled && (nl !== e.len || ns !== e.start)) { e.start = ns; e.len = nl; save(); toast(`${slotTime(ns)}–${slotTime(ns + nl)} · ${fmtH(nl / 2)}`); }
+    render();
+  });
+}
+
+function startCreate(pe, col) {
+  const day = +col.dataset.day;
+  const s0 = slotAt(col, pe.clientY);
+  if (pe.pointerType === 'touch') {           // 觸控：只當作點擊，保留捲動
+    const sx = pe.clientX, sy = pe.clientY;
+    trackPointer(() => {}, (u, c) => {
+      if (!c && Math.hypot(u.clientX - sx, u.clientY - sy) < 8) openEventModal(null, { day, start: s0, len: Math.min(2, SLOTS - s0) });
+    });
+    return;
+  }
+  pe.preventDefault();
+  let a = s0, b = s0, dragged = false;
+  const ghost = document.createElement('div');
+  ghost.className = 'ghost border-zinc-400 bg-zinc-400/10 text-zinc-500';
+  col.appendChild(ghost);
+  const draw = () => {
+    const st = Math.min(a, b), ln = Math.abs(b - a) + 1;
+    ghost.style.top = st * SLOT_H + 1 + 'px';
+    ghost.style.height = ln * SLOT_H - 2 + 'px';
+    ghost.textContent = `＋ ${slotTime(st)}–${slotTime(st + ln)}`;
+  };
+  draw();
+  trackPointer(m => {
+    b = slotAt(col, m.clientY);
+    if (b !== a) dragged = true;
+    draw();
+  }, (_, cancelled) => {
+    ghost.remove();
+    if (cancelled) return;
+    const st = Math.min(a, b);
+    const ln = dragged ? Math.abs(b - a) + 1 : Math.min(2, SLOTS - st);
+    openEventModal(null, { day, start: st, len: ln });
+  });
+}
+
+// 懸停時顯示時間提示
+document.addEventListener('mousemove', m => {
+  const col = m.target.closest?.('.day-col');
+  if (!col || m.target.closest('.ev')) { $$('.hover-slot').forEach(h => (h.textContent = '')); return; }
+  const s = slotAt(col, m.clientY);
+  const hs = col.querySelector('.hover-slot');
+  hs.style.top = s * SLOT_H + 'px';
+  hs.textContent = `＋ ${slotTime(s)}`;
+});
+
+/* ---------- 從卡片庫拖曳（HTML5 DnD） ---------- */
+let dropGhost = null;
+document.addEventListener('dragstart', e => {
+  const task = e.target.closest?.('.task-card');
+  const card = e.target.closest?.('.pool-card');
+  if (task) ui.dragCard = taskCard(task.dataset.task);
+  else if (card) ui.dragCard = catCard(card.dataset.cat);
+  if (!ui.dragCard) return;
+  e.dataTransfer.setData('text/plain', ui.dragCard.title);
+  e.dataTransfer.effectAllowed = 'copy';
+});
+document.addEventListener('dragover', e => {
+  const col = e.target.closest?.('.day-col');
+  if (!col || !ui.dragCard) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'copy';
+  const len = Math.round(ui.dragCard.duration * 2);
+  const st = clamp(slotAt(col, e.clientY), 0, SLOTS - len);
+  const cat = getCat(ui.dragCard.catId);
+  if (!dropGhost) { dropGhost = document.createElement('div'); dropGhost.className = 'ghost'; }
+  if (dropGhost.parentElement !== col) col.appendChild(dropGhost);
+  Object.assign(dropGhost.style, {
+    top: st * SLOT_H + 1 + 'px', height: len * SLOT_H - 2 + 'px',
+    borderColor: cat.color, background: hexA(cat.color, .15), color: isDark() ? '#fafafa' : '#27272a',
+  });
+  dropGhost.textContent = `${ui.dragCard.title} · ${slotTime(st)}–${slotTime(st + len)}`;
+});
+document.addEventListener('drop', e => {
+  const col = e.target.closest?.('.day-col');
+  if (!col || !ui.dragCard) return;
+  e.preventDefault();
+  const len = Math.round(ui.dragCard.duration * 2);
+  const st = clamp(slotAt(col, e.clientY), 0, SLOTS - len);
+  const card = ui.dragCard;
+  clearDrag();
+  addEventFromCard(card, +col.dataset.day, st);
+});
+document.addEventListener('dragend', clearDrag);
+function clearDrag() { ui.dragCard = null; dropGhost?.remove(); dropGhost = null; }
+
+/* =========================================================
+ *  Modal / Dialog / Toast
+ * ========================================================= */
+function openModal({ title, body, footer, wide }, mount) {
+  const m = $('#modal');
+  m.innerHTML = `
+    <div class="fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px] flex items-center justify-center p-4" data-overlay>
+      <div class="panel shadow-2xl w-full ${wide ? 'max-w-2xl' : 'max-w-md'} max-h-[90vh] flex flex-col">
+        <div class="flex items-center justify-between px-5 h-12 border-b border-zinc-100 dark:border-zinc-800 shrink-0">
+          <h3 class="text-[14px] font-semibold">${title}</h3>
+          <button class="btn btn-ghost btn-icon h-7" data-close>✕</button>
+        </div>
+        <div class="p-5 overflow-y-auto scroll-thin">${body}</div>
+        ${footer ? `<div class="px-5 py-3 border-t border-zinc-100 dark:border-zinc-800 flex items-center gap-2 shrink-0">${footer}</div>` : ''}
+      </div>
+    </div>`;
+  m.classList.remove('hidden');
+  m.querySelector('[data-overlay]').addEventListener('mousedown', ev => { if (ev.target.dataset.overlay !== undefined) closeModal(); });
+  m.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', closeModal));
+  mount?.(m);
+  setTimeout(() => m.querySelector('[autofocus]')?.focus(), 30);
+}
+function closeModal() { const m = $('#modal'); m.classList.add('hidden'); m.innerHTML = ''; }
+
+function ask(title, msg, buttons) {
+  return new Promise(resolve => {
+    const d = $('#dialog');
+    d.innerHTML = `
+      <div class="fixed inset-0 z-[60] bg-black/40 flex items-center justify-center p-4">
+        <div class="panel shadow-2xl w-full max-w-sm p-5">
+          <h3 class="text-[14px] font-semibold">${title}</h3>
+          <p class="text-[13px] text-zinc-600 dark:text-zinc-400 mt-2 leading-relaxed">${msg}</p>
+          <div class="flex justify-end gap-2 mt-5">
+            ${buttons.map((b, i) => `<button class="btn ${b.cls || ''}" data-i="${i}">${b.label}</button>`).join('')}
+          </div>
+        </div>
+      </div>`;
+    d.classList.remove('hidden');
+    const done = v => { d.classList.add('hidden'); d.innerHTML = ''; document.removeEventListener('keydown', key, true); resolve(v); };
+    const key = e => { if (e.key === 'Escape') { e.stopPropagation(); done(null); } };
+    document.addEventListener('keydown', key, true);
+    d.querySelectorAll('[data-i]').forEach(b => b.addEventListener('click', () => done(buttons[+b.dataset.i].value)));
+    d.querySelector('.btn-primary, .btn-danger-solid')?.focus();
+  });
+}
+const confirmAsk = (title, msg, okLabel = '確定', danger = false) =>
+  ask(title, msg, [{ label: '取消', value: false }, { label: okLabel, value: true, cls: danger ? 'btn-primary !bg-red-600 !border-red-600 !text-white' : 'btn-primary' }]);
+
+function toast(msg) {
+  const t = document.createElement('div');
+  t.className = 'toast-enter pointer-events-auto px-4 py-2.5 rounded-lg shadow-lg text-[13px] bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900';
+  t.innerHTML = msg;
+  $('#toasts').appendChild(t);
+  setTimeout(() => { t.style.transition = 'opacity .3s'; t.style.opacity = '0'; setTimeout(() => t.remove(), 300); }, 2600);
+}
+
+/* ---------- 表單元件 ---------- */
+const catOptions = sel => state.categories.map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
+const pills = (name, opts, val) => `<div class="flex gap-1.5 flex-wrap">${opts.map(o =>
+  `<label><input type="radio" name="${name}" value="${o.v}" ${o.v === val ? 'checked' : ''} class="peer sr-only"><span class="pill-span">${o.label}</span></label>`).join('')}</div>`;
+const flowPills = val => pills('flow', Object.entries(FLOW).map(([k, v]) => ({ v: k, label: v.label })), val);
+const radioVal = (root, name) => root.querySelector(`input[name="${name}"]:checked`)?.value;
+
+/* =========================================================
+ *  行程編輯
+ * ========================================================= */
+function openEventModal(id, preset = {}) {
+  const isNew = !id;
+  const src = isNew ? null : findEvent(id);
+  if (!isNew && !src) return;
+  const e = isNew
+    ? { title: '', catId: state.categories[0]?.id, day: preset.day ?? 0, start: preset.start ?? 4, len: preset.len ?? 2, flowMode: 'relax', note: '' }
+    : { ...src };
+
+  const timeOpts = [...Array(SLOTS)].map((_, s) => `<option value="${s}" ${s === e.start ? 'selected' : ''}>${slotTime(s)}</option>`).join('');
+  const durOpts = [...Array(SLOTS)].map((_, i) => i + 1).map(l => `<option value="${l}" ${l === e.len ? 'selected' : ''}>${fmtH(l / 2)}</option>`).join('');
+  const dayOpts = DAY_NAMES.map((n, i) => { const d = dayDate(i); return `<option value="${i}" ${i === e.day ? 'selected' : ''}>${n} ${d.getMonth() + 1}/${d.getDate()}</option>`; }).join('');
+
+  openModal({
+    title: isNew ? '新增' : '編輯',
+    body: `
+      <div class="space-y-4">
+        <div><label class="label">標題</label><input class="input" id="fTitle" value="${esc(e.title)}" placeholder="例如：高強度核心專案" autofocus /></div>
+        <div><label class="label">分類</label><select class="input" id="fCat">${catOptions(e.catId)}</select></div>
+        <div class="grid grid-cols-3 gap-2">
+          <div><label class="label">日期</label><select class="input" id="fDay">${dayOpts}</select></div>
+          <div><label class="label">開始</label><select class="input" id="fStart">${timeOpts}</select></div>
+          <div><label class="label">時長</label><select class="input" id="fLen">${durOpts}</select></div>
+        </div>
+        <div class="text-[11px] text-zinc-400 -mt-2" id="fRange"></div>
+        <div id="fFlowRow"><label class="label">興趣類型</label>${flowPills(e.flowMode || 'relax')}</div>
+        <div><label class="label">備註</label><textarea class="input h-16 py-2" id="fNote" placeholder="選填">${esc(e.note)}</textarea></div>
+        ${isNew ? '' : `<div class="pt-3 border-t border-zinc-100 dark:border-zinc-800">
+          <label class="label">複製到（同時段）</label>
+          <div class="flex gap-1 flex-wrap">${DAY_NAMES.map((n, i) => `<label><input type="checkbox" name="copyDay" value="${i}" class="peer sr-only"><span class="pill-span !px-2.5">${n.slice(1)}</span></label>`).join('')}</div>
+          <div class="flex items-center gap-2 mt-2">
+            <select class="input !w-32" id="fWeeks">${[1, 2, 4, 8, 12].map(w => `<option value="${w}">${w === 1 ? '僅本週' : '連續 ' + w + ' 週'}</option>`).join('')}</select>
+            <button class="btn" id="fCopy">⧉ 複製</button>
+          </div>
+        </div>`}
+      </div>`,
+    footer: `
+      ${isNew ? '' : `<button class="btn btn-danger btn-ghost" id="fDel">🗑 刪除</button>`}
+      ${isNew ? '' : `<button class="btn" id="fGcal" title="在新分頁開啟 Google 日曆新增畫面">➕ 加入 Google 日曆</button>`}
+      <div class="flex-1"></div>
+      <button class="btn" data-close>取消</button>
+      <button class="btn btn-primary" id="fSave">${isNew ? '新增' : '儲存'}</button>`,
+  }, m => {
+    const upd = () => {
+      const cat = getCat($('#fCat', m).value);
+      $('#fFlowRow', m).classList.toggle('hidden', !cat.flowToggle);
+      const st = +$('#fStart', m).value, ln = Math.min(+$('#fLen', m).value, SLOTS - st);
+      $('#fRange', m).textContent = `${slotTime(st)} – ${slotTime(st + ln)}` + (ln < +$('#fLen', m).value ? '（已截至 23:00）' : '');
+    };
+    upd();
+    $('#fCat', m).addEventListener('change', () => {
+      upd();
+    });
+    $('#fStart', m).addEventListener('change', upd);
+    $('#fLen', m).addEventListener('change', upd);
+
+    const collect = () => {
+      const st = +$('#fStart', m).value;
+      return {
+        title: $('#fTitle', m).value.trim() || '未命名時間塊',
+        catId: $('#fCat', m).value,
+        day: +$('#fDay', m).value,
+        start: st,
+        len: clamp(+$('#fLen', m).value, 1, SLOTS - st),
+        flowMode: radioVal(m, 'flow') || 'relax',
+        note: $('#fNote', m).value.trim(),
+      };
+    };
+    const doSave = () => {
+      const v = collect();
+      if (isNew) { const ne = { id: uid(), ...v }; weekEvents().push(ne); ui.flashId = ne.id; }
+      else Object.assign(src, v);
+      save(); closeModal(); render();
+    };
+    $('#fSave', m).addEventListener('click', doSave);
+    $('#fTitle', m).addEventListener('keydown', k => { if (k.key === 'Enter' && !k.isComposing) doSave(); });
+    $('#fDel', m)?.addEventListener('click', () => {
+      state.weeks[weekKey()] = weekEvents().filter(x => x.id !== id);
+      save(); closeModal(); render(); toast('已刪除時間塊');
+    });
+    $('#fCopy', m)?.addEventListener('click', () => {
+      const v = collect();
+      const days = $$('input[name="copyDay"]:checked', m).map(x => +x.value);
+      if (!days.length) return toast('請選擇星期');
+      const weeks = +$('#fWeeks', m).value;
+      Object.assign(src, v);
+      let n = 0;
+      for (let w = 0; w < weeks; w++) {
+        const list = (state.weeks[ymd(weekStart(ui.weekOffset + w))] ||= []);
+        for (const d of days) {
+          if (w === 0 && d === v.day) continue;     // 跳過原本這一格
+          list.push({ ...src, id: uid(), day: d });
+          n++;
+        }
+      }
+      save(); closeModal(); render(); toast(`已複製 ${n} 個時段`);
+    });
+    $('#fGcal', m)?.addEventListener('click', () => {
+      window.open(googleCalUrl({ ...src, ...collect() }), '_blank', 'noopener');
+    });
+  });
+}
+
+/* =========================================================
+ *  分類管理
+ * ========================================================= */
+function openCatsModal() {
+  const rows = () => state.categories.map(c => `
+    <div class="rounded-lg border border-zinc-200 dark:border-zinc-800 p-3" data-cat-row="${c.id}">
+      <div class="flex items-center gap-2">
+        <input type="color" value="${c.color}" data-k="color" class="w-9 h-9 rounded-md border border-zinc-200 dark:border-zinc-700 bg-transparent cursor-pointer p-0.5 shrink-0" />
+        <input class="input flex-1" value="${esc(c.name)}" data-k="name" placeholder="分類名稱" />
+        <span class="w-9 h-9 rounded-md grid place-items-center shrink-0" style="background:${hexA(c.color, .12)}">${svgIcon(c, 18)}</span>
+        <select class="input !w-28" data-k="icon">${Object.entries(ICONS).map(([k, v]) => `<option value="${k}" ${k === (c.icon || 'dot') ? 'selected' : ''}>${v.label}</option>`).join('')}</select>
+        <button class="btn btn-ghost btn-danger btn-icon shrink-0" data-cat-del="${c.id}" title="刪除分類">🗑</button>
+      </div>
+      <div class="flex items-center gap-3 mt-2 pl-11">
+        <label class="flex items-center gap-1.5 text-[12px] text-zinc-600 dark:text-zinc-400 whitespace-nowrap cursor-pointer">
+          <input type="checkbox" data-k="flowToggle" ${c.flowToggle ? 'checked' : ''} class="accent-zinc-900" /> 支援鑽研/放鬆標籤
+        </label>
+      </div>
+    </div>`).join('');
+
+  openModal({
+    title: '分類',
+    wide: true,
+    body: `<div class="space-y-2" id="catRows">${rows()}</div>
+           <button class="btn w-full justify-center mt-3 border-dashed" id="catAdd">＋ 新增分類</button>`,
+    footer: `<button class="btn btn-ghost" id="catReset">恢復預設</button><div class="flex-1"></div><button class="btn btn-primary" data-close>完成</button>`,
+  }, m => {
+    const refresh = () => { $('#catRows', m).innerHTML = rows(); };
+    $('#catRows', m).addEventListener('input', ev => {
+      const row = ev.target.closest('[data-cat-row]'); const k = ev.target.dataset.k;
+      if (!row || !k) return;
+      const c = state.categories.find(x => x.id === row.dataset.catRow);
+      c[k] = ev.target.type === 'checkbox' ? ev.target.checked : ev.target.value;
+      save(); render();
+      if (k === 'icon') refresh();
+    });
+    $('#catRows', m).addEventListener('change', ev => ev.target.type === 'checkbox' && ev.target.dispatchEvent(new Event('input', { bubbles: true })));
+    $('#catRows', m).addEventListener('click', async ev => {
+      const id = ev.target.closest('[data-cat-del]')?.dataset.catDel; if (!id) return;
+      const c = state.categories.find(x => x.id === id);
+      const nEv = Object.values(state.weeks).flat().filter(e => e.catId === id).length;
+      const ok = await confirmAsk('刪除分類', `刪除「${esc(c.name)}」及其 <b>${nEv}</b> 個時間塊？`, '刪除', true);
+      if (!ok) return;
+      state.categories = state.categories.filter(x => x.id !== id);
+      for (const k of Object.keys(state.weeks)) state.weeks[k] = state.weeks[k].filter(e => e.catId !== id);
+      if (state.template) state.template = state.template.filter(e => e.catId !== id);
+      save(); refresh(); render();
+    });
+    $('#catAdd', m).addEventListener('click', () => {
+      const palette = ['#06b6d4', '#14b8a6', '#84cc16', '#f43f5e', '#6366f1', '#d946ef', '#0ea5e9'];
+      state.categories.push({ id: 'c_' + uid(), name: '新分類', color: palette[state.categories.length % palette.length], icon: 'dot' });
+      save(); refresh(); render();
+      const inputs = $$('[data-k="name"]', m); inputs[inputs.length - 1]?.select();
+    });
+    $('#catReset', m).addEventListener('click', async () => {
+      const ok = await confirmAsk('恢復預設分類', '還原七項預設分類的名稱與顏色，行程不受影響。', '恢復');
+      if (!ok) return;
+      defaultState().categories.forEach((d, idx) => {
+        const i = state.categories.findIndex(c => c.id === d.id);
+        if (i >= 0) state.categories[i] = d; else state.categories.splice(Math.min(state.categories.length, idx), 0, d);
+      });
+      save(); refresh(); render();
+    });
+  });
+}
+
+/* =========================================================
+ *  模板
+ * ========================================================= */
+async function saveTemplate() {
+  const evs = weekEvents();
+  if (!evs.length) return toast('本週沒有任何時間塊可儲存');
+  if (state.template) {
+    const ok = await confirmAsk('覆蓋標準模板', `已有模板（${state.template.length} 個時間塊），要以本週 ${evs.length} 個時間塊覆蓋嗎？`, '覆蓋');
+    if (!ok) return;
+  }
+  state.template = evs.map(({ id, ...rest }) => rest);
+  save(); renderHeader(); toast(`✅ 已儲存標準模板（${evs.length} 個時間塊）`);
+}
+async function applyTemplate() {
+  if (!state.template?.length) return toast('尚未儲存標準模板');
+  const evs = weekEvents();
+  let mode = 'merge';
+  if (evs.length) {
+    mode = await ask('套用標準模板', `本週已有 ${evs.length} 個時段，如何套用？`, [
+      { label: '取消', value: null },
+      { label: '合併加入', value: 'merge' },
+      { label: '覆蓋本週', value: 'replace', cls: 'btn-primary' },
+    ]);
+    if (!mode) return;
+  }
+  const add = state.template.map(t => ({ ...t, id: uid() }));
+  state.weeks[weekKey()] = mode === 'replace' ? add : [...evs, ...add];
+  save(); render(); toast(`📥 已套用模板（${add.length} 個時間塊）`);
+}
+async function clearWeek() {
+  const evs = weekEvents();
+  if (!evs.length) return toast('本週已經是空的');
+  const ok = await confirmAsk('清空本週', `確定要刪除本週全部 ${evs.length} 個時間塊嗎？此動作無法復原（建議先匯出 JSON 備份）。`, '清空', true);
+  if (!ok) return;
+  state.weeks[weekKey()] = [];
+  save(); render();
+}
+
+/* =========================================================
+ *  Google 日曆 / ICS / JSON
+ * ========================================================= */
+const localStamp = d => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${pad(d.getHours())}${pad(d.getMinutes())}00`;
+const utcStamp = d => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+function eventDescription(e) {
+  const cat = getCat(e.catId);
+  const parts = [`[${cat.name}]`];
+  if (cat.flowToggle && FLOW[e.flowMode]) parts.push(`類型：${FLOW[e.flowMode].label}`);
+  let s = parts.join(' · ');
+  if (e.note) s += '\n\n' + e.note;
+  return s + '\n\n— 由「人生平衡時間塊」排程';
+}
+function googleCalUrl(e) {
+  const s = slotDate(e.day, e.start), en = slotDate(e.day, e.start + e.len);
+  const p = new URLSearchParams({
+    action: 'TEMPLATE',
+    text: e.title,
+    dates: `${localStamp(s)}/${localStamp(en)}`,
+    details: eventDescription(e),
+    ctz: Intl.DateTimeFormat().resolvedOptions().timeZone || '',
+  });
+  return `https://calendar.google.com/calendar/render?${p.toString()}`;
+}
+const icsEsc = s => String(s).replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
+function icsFold(line) {
+  const enc = new TextEncoder(); const parts = []; let cur = '', len = 0, limit = 75;
+  for (const ch of line) {
+    const l = enc.encode(ch).length;
+    if (len + l > limit) { parts.push(cur); cur = ''; len = 0; limit = 74; }
+    cur += ch; len += l;
+  }
+  parts.push(cur);
+  return parts.join('\r\n ');
+}
+function exportIcs() {
+  const evs = [...weekEvents()].sort((a, b) => a.day - b.day || a.start - b.start);
+  if (!evs.length) return toast('本週沒有時間塊可匯出');
+  const now = utcStamp(new Date());
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Life Balance Time Blocking//ZH-TW', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:人生平衡時間塊'];
+  for (const e of evs) {
+    const cat = getCat(e.catId);
+    lines.push('BEGIN:VEVENT',
+      `UID:${e.id}-${weekKey()}@life-balance-planner`,
+      `DTSTAMP:${now}`,
+      `DTSTART:${utcStamp(slotDate(e.day, e.start))}`,
+      `DTEND:${utcStamp(slotDate(e.day, e.start + e.len))}`,
+      `SUMMARY:${icsEsc(e.title)}`,
+      `DESCRIPTION:${icsEsc(eventDescription(e))}`,
+      `CATEGORIES:${icsEsc(cat.name)}`,
+      'END:VEVENT');
+  }
+  lines.push('END:VCALENDAR');
+  const blob = new Blob([lines.map(icsFold).join('\r\n') + '\r\n'], { type: 'text/calendar;charset=utf-8' });
+  saveFile(`time-blocks_${weekKey()}.ics`, blob, '行事曆檔案', { 'text/calendar': ['.ics'] }).then(r => {
+    if (r) toast(`📅 已匯出 ${evs.length} 個時間塊${r === 'download' ? '（在 Chrome 的「下載」中）' : ''}。<br/>到 Google 日曆 → 設定 → 匯入與匯出 即可匯入`);
+  });
+}
+// 優先跳出「另存新檔」視窗；不支援時改用一般下載
+async function saveFile(name, blob, desc, accept) {
+  if (window.showSaveFilePicker) {
+    try {
+      const h = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: desc, accept }] });
+      const w = await h.createWritable(); await w.write(blob); await w.close();
+      return 'saved';
+    } catch (e) {
+      if (e.name === 'AbortError') return null;        // 使用者取消
+      console.warn('另存新檔失敗，改用下載', e);
+    }
+  }
+  const url = URL.createObjectURL(blob);
+  const a = Object.assign(document.createElement('a'), { href: url, download: name });
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+  return 'download';
+}
+/* =========================================================
+ *  統計圖片（Canvas → PNG）
+ * ========================================================= */
+function drawStatsCanvas() {
+  const { evs, byCat, total } = computeStats();
+  const W = 1080, H = 640, DPR = 2;
+  const cv = document.createElement('canvas');
+  cv.width = W * DPR; cv.height = H * DPR;
+  const ctx = cv.getContext('2d');
+  ctx.scale(DPR, DPR);
+  const FONT = '"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif';
+  const font = (size, weight = 400) => (ctx.font = weight + ' ' + size + 'px ' + FONT);
+  const text = (t, x, y, { size = 14, weight = 400, color = '#27272a', align = 'left' } = {}) => {
+    font(size, weight); ctx.fillStyle = color; ctx.textAlign = align; ctx.textBaseline = 'alphabetic'; ctx.fillText(t, x, y);
+  };
+  const rr = (x, y, w, h, r, color) => { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.fillStyle = color; ctx.fill(); };
+  const MUTED = '#71717a', TRACK = '#f4f4f5';
+
+  // 背景與標題
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H);
+  const ws = weekStart(), we = dayDate(6);
+  text('本週平衡', 60, 66, { size: 28, weight: 700, color: '#18181b' });
+  text(ws.getFullYear() + '/' + pad(ws.getMonth() + 1) + '/' + pad(ws.getDate()) + ' – ' + pad(we.getMonth() + 1) + '/' + pad(we.getDate()), 60, 96, { size: 15, color: MUTED });
+  text('共 ' + fmtH(total) + ' · ' + evs.length + ' 個時段', W - 60, 66, { size: 18, weight: 600, align: 'right', color: '#18181b' });
+  ctx.fillStyle = '#e4e4e7'; ctx.fillRect(60, 120, W - 120, 1);
+
+  // 甜甜圈
+  const cx = 210, cy = 295, R = 115, LW = 38;
+  ctx.lineWidth = LW; ctx.lineCap = 'butt';
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.strokeStyle = TRACK; ctx.stroke();
+  let ang = -Math.PI / 2;
+  for (const c of state.categories) {
+    const h = byCat[c.id] || 0; if (!h) continue;
+    const a = h / total * Math.PI * 2;
+    ctx.beginPath(); ctx.arc(cx, cy, R, ang, ang + a); ctx.strokeStyle = c.color; ctx.stroke();
+    ang += a;
+  }
+  text(fmtH(total), cx, cy + 8, { size: 34, weight: 700, align: 'center', color: '#18181b' });
+  text('已排時數', cx, cy + 34, { size: 13, align: 'center', color: MUTED });
+
+  // 分類時數
+  const x0 = 420, x1 = W - 60, n = state.categories.length;
+  const rowH = Math.min(40, 280 / Math.max(n, 1));
+  text('分類時數', x0, 160, { size: 14, weight: 600, color: MUTED });
+  state.categories.forEach((c, i) => {
+    const y = 192 + i * rowH;
+    const h = byCat[c.id] || 0, p = total ? h / total : 0;
+    ctx.save(); ctx.translate(x0 - 1, y - 15); ctx.scale(18 / 24, 18 / 24);
+    ctx.strokeStyle = c.color; ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    iconOf(c).paths.forEach(d => ctx.stroke(new Path2D(d)));
+    ctx.restore();
+    text(c.name, x0 + 26, y, { size: 15, color: '#27272a' });
+    const bx = x0 + 170, bw = x1 - 130 - bx;
+    rr(bx, y - 9, bw, 8, 4, TRACK);
+    if (p) rr(bx, y - 9, Math.max(8, bw * p), 8, 4, c.color);
+    text(fmtH(h), x1 - 50, y, { size: 15, weight: 600, align: 'right', color: h ? '#18181b' : '#a1a1aa' });
+    text(Math.round(p * 100) + '%', x1, y, { size: 13, align: 'right', color: '#a1a1aa' });
+  });
+
+  // 每日時數
+  const dy = 490, days = [...Array(7)].map((_, d) => evs.filter(e => e.day === d).reduce((a, e) => a + e.len / 2, 0));
+  const maxD = Math.max(1, ...days);
+  text('每日時數', 60, dy, { size: 14, weight: 600, color: MUTED });
+  days.forEach((h, i) => {
+    const colW = 62, x = 60 + i * colW, bh = h / maxD * 72;
+    rr(x, dy + 20, colW - 16, 72, 5, TRACK);
+    if (h) rr(x, dy + 92 - bh, colW - 16, bh, 5, '#3b82f6');
+    text(h ? fmtH(h) : '–', x + (colW - 16) / 2, dy + 84 - bh, { size: 11, align: 'center', color: h ? '#18181b' : '#a1a1aa' });
+    text(DAY_NAMES[i].slice(1), x + (colW - 16) / 2, dy + 112, { size: 13, align: 'center', color: MUTED });
+  });
+
+  // 提醒
+  const ix = 560, iw = W - 60 - ix;
+  text('提醒', ix, dy, { size: 14, weight: 600, color: MUTED });
+  let iy = dy + 34;
+  for (const raw of insights({ byCat, total })) {
+    const t = raw.replace(/<[^>]+>/g, '');
+    font(15);
+    let line = '';
+    for (const ch of t) {
+      if (ctx.measureText(line + ch).width > iw) { text(line, ix, iy, { size: 15, color: '#27272a' }); iy += 24; line = ''; }
+      line += ch;
+    }
+    text(line, ix, iy, { size: 15, color: '#27272a' }); iy += 30;
+    if (iy > H - 20) break;
+  }
+  return cv;
+}
+
+function openStatsImage() {
+  const canvas = drawStatsCanvas();
+  const url = canvas.toDataURL('image/png');
+  openModal({
+    title: '本週統計圖',
+    wide: true,
+    body: '<img src="' + url + '" alt="本週統計" class="w-full rounded-lg border border-zinc-200 dark:border-zinc-700" />',
+    footer: '<div class="flex-1"></div><button class="btn" data-close>關閉</button><button class="btn btn-primary" id="statsDl">⬇️ 下載 PNG</button>',
+  }, m => {
+    let pngBlob = null; canvas.toBlob(b => { pngBlob = b; }, 'image/png');
+    $('#statsDl', m).addEventListener('click', async () => {
+      const blob = pngBlob || await (await fetch(url)).blob();
+      const r = await saveFile('本週統計_' + weekKey() + '.png', blob, 'PNG 圖片', { 'image/png': ['.png'] });
+      if (r) toast('🖼 已儲存統計圖' + (r === 'download' ? '（在 Chrome 的「下載」中）' : ''));
+    });
+  });
+}
+
+/* =========================================================
+ *  事件綁定
+ * ========================================================= */
+$('#prevWeek').onclick = () => { ui.weekOffset--; render(); };
+$('#nextWeek').onclick = () => { ui.weekOffset++; render(); };
+$('#thisWeek').onclick = () => { ui.weekOffset = 0; render(); };
+$('#nextWeekBtn').onclick = () => { ui.weekOffset = 1; render(); };
+$('#btnCats').onclick = openCatsModal;
+$('#btnIcs').onclick = exportIcs;
+$('#btnStats').onclick = openStatsImage;
+$('#btnDark').onclick = () => {
+  const d = !isDark();
+  document.documentElement.classList.toggle('dark', d);
+  state.settings.dark = d; save(); render();
+};
+
+document.addEventListener('click', ev => {
+  const t = ev.target;
+  // 下拉選單動作
+  const act = t.closest('[data-act]')?.dataset.act;
+  if (act) {
+    t.closest('details')?.removeAttribute('open');
+    ({
+      saveTpl: saveTemplate, applyTpl: applyTemplate, clearWeek,
+    })[act]?.();
+    return;
+  }
+  // 點擊外部關閉下拉
+  $$('details[open]').forEach(d => { if (!d.contains(t)) d.removeAttribute('open'); });
+
+
+  const card = t.closest('.pool-card');
+  if (card) quickAdd(catCard(card.dataset.cat));
+  const task = t.closest('.task-card');
+  if (task) { const c = taskCard(task.dataset.task); if (c) quickAdd(c); }
+});
+
+// 規劃頁（或另一個分頁）改動資料時同步
+window.addEventListener('storage', e => {
+  if (e.key === TB.PLAN_KEY) { planCache = TB.loadPlan(); renderTasks(); }
+  else if (e.key === STORE_KEY) {
+    state = load();
+    if (typeof state.settings.dark === 'boolean') document.documentElement.classList.toggle('dark', state.settings.dark);
+    render();
+  }
+});
+window.addEventListener('pageshow', ev => { if (ev.persisted) { state = load(); planCache = TB.loadPlan(); render(); } });
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !$('#modal').classList.contains('hidden')) closeModal();
+  const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
+  if (typing || !$('#modal').classList.contains('hidden') || !$('#dialog').classList.contains('hidden')) return;
+  if (e.key === 'ArrowLeft' && e.altKey) { ui.weekOffset--; render(); }
+  if (e.key === 'ArrowRight' && e.altKey) { ui.weekOffset++; render(); }
+});
+
+render();
+</script>
+</body>
+</html>
